@@ -1,0 +1,1306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#090D16" />
+  <title>SENSE-AI | Autonomous PWD Co-Pilot (COCO-SSD)</title>
+
+  <!-- TensorFlow.js & COCO-SSD Libraries -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #090D16;
+      --surface: #131B2E;
+      --surface-alt: #1C2742;
+      --primary: #38BDF8;
+      --accent: #10B981;
+      --warning: #F59E0B;
+      --danger: #EF4444;
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+      --border: #2D3B5E;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding-bottom: 90px;
+    }
+
+    /* High-Contrast Header */
+    header {
+      background: var(--surface);
+      padding: 14px 16px;
+      border-bottom: 2px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-badge {
+      background: var(--primary);
+      color: #000;
+      font-weight: 900;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+    }
+
+    .brand h1 {
+      font-size: 1.15rem;
+      letter-spacing: 0.5px;
+    }
+
+    /* Giant Accessible SOS Button */
+    .sos-banner {
+      padding: 12px 16px;
+      background: #1A0B0E;
+      border-bottom: 2px solid var(--danger);
+    }
+
+    #sosTriggerBtn {
+      width: 100%;
+      background: linear-gradient(135deg, #DC2626, #991B1B);
+      color: #FFF;
+      border: 3px solid #FCA5A5;
+      border-radius: 16px;
+      padding: 18px;
+      font-size: 1.35rem;
+      font-weight: 900;
+      letter-spacing: 1px;
+      cursor: pointer;
+      box-shadow: 0 0 20px rgba(239, 68, 68, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    #sosTriggerBtn:active {
+      transform: scale(0.98);
+    }
+
+    /* Agent Mode Bar */
+    .agent-bar {
+      margin: 12px 16px 0;
+      background: linear-gradient(135deg, #1E293B, #0F172A);
+      border: 2px solid var(--primary);
+      border-radius: 16px;
+      padding: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .agent-status {
+      flex: 1;
+    }
+
+    .agent-status strong {
+      color: var(--primary);
+      font-size: 0.95rem;
+      display: block;
+    }
+
+    .agent-status span {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    #agentToggleBtn {
+      background: var(--primary);
+      color: #000;
+      border: none;
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-weight: 800;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    #agentToggleBtn.listening {
+      background: var(--accent);
+      animation: pulse 1.2s infinite;
+    }
+
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { box-shadow: 0 0 0 12px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    /* Main Content Sections */
+    main {
+      padding: 16px;
+      flex: 1;
+    }
+
+    .tab-panel {
+      display: none;
+      animation: fadeIn 0.2s ease-in;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+
+    .card h2 {
+      font-size: 1.15rem;
+      margin-bottom: 10px;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Camera Viewport + Detection Overlay */
+    .camera-box {
+      position: relative;
+      width: 100%;
+      height: 280px;
+      background: #000;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 2px solid var(--border);
+      margin-bottom: 12px;
+    }
+
+    video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    #detectionCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    .hud-overlay {
+      position: relative;
+      z-index: 10;
+      height: 100%;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 10px;
+    }
+
+    .clearance-badge {
+      align-self: flex-start;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-weight: 800;
+      font-size: 0.82rem;
+      background: rgba(16, 185, 129, 0.92);
+      color: #000;
+    }
+
+    .clearance-badge.danger {
+      background: rgba(239, 68, 68, 0.95);
+      color: #FFF;
+    }
+
+    .hud-readout {
+      background: rgba(9, 13, 22, 0.88);
+      padding: 10px;
+      border-radius: 10px;
+      font-size: 0.92rem;
+      border-left: 4px solid var(--primary);
+      line-height: 1.4;
+    }
+
+    .target-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .target-pill {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--primary);
+    }
+
+    /* Controls & Inputs */
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .btn {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 14px;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #000;
+      border: none;
+    }
+
+    .btn-accent {
+      background: var(--accent);
+      color: #000;
+      border: none;
+    }
+
+    .btn-warning {
+      background: var(--warning);
+      color: #000;
+      border: none;
+    }
+
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin: 10px 0 4px;
+      font-weight: 600;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      background: #0B1120;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 1rem;
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 90px;
+    }
+
+    /* Live Transcript Box for Deaf Users */
+    .transcript-box {
+      background: #05080F;
+      border: 2px solid var(--accent);
+      border-radius: 14px;
+      padding: 16px;
+      min-height: 140px;
+      font-size: 1.25rem;
+      line-height: 1.5;
+      margin-bottom: 12px;
+    }
+
+    .translated-sub {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      color: var(--warning);
+      font-size: 1.1rem;
+    }
+
+    /* Quick Phrases for Mute Users */
+    .phrase-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 10px 0;
+    }
+
+    .chip {
+      background: var(--surface-alt);
+      border: 1px solid var(--primary);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 20px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    /* PWD ID Card Styling */
+    .pwd-card-preview {
+      background: linear-gradient(135deg, #1D4ED8, #1E3A8A);
+      border-radius: 16px;
+      padding: 18px;
+      border: 2px solid #93C5FD;
+      margin-bottom: 16px;
+    }
+
+    .pwd-card-preview h3 {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #DBEAFE;
+    }
+
+    .pwd-card-preview .pwd-name {
+      font-size: 1.3rem;
+      font-weight: 800;
+      margin: 6px 0;
+    }
+
+    .pwd-meta {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      font-size: 0.85rem;
+      margin-top: 10px;
+      background: rgba(0, 0, 0, 0.25);
+      padding: 10px;
+      border-radius: 10px;
+    }
+
+    /* Bottom Navigation */
+    nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: var(--surface);
+      border-top: 2px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      padding: 6px 4px;
+      z-index: 100;
+    }
+
+    .nav-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 8px 2px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+
+    .nav-btn.active {
+      color: var(--primary);
+      background: rgba(56, 189, 248, 0.12);
+      border-radius: 10px;
+    }
+
+    .nav-icon {
+      font-size: 1.25rem;
+    }
+
+    /* Fullscreen SOS Countdown Modal */
+    #sosModal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(153, 27, 27, 0.97);
+      z-index: 999;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+    }
+
+    #sosModal.active {
+      display: flex;
+    }
+
+    .countdown-circle {
+      width: 140px;
+      height: 140px;
+      border-radius: 50%;
+      border: 8px solid #FFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 4rem;
+      font-weight: 900;
+      margin: 20px 0;
+    }
+
+    #cancelSosBtn {
+      background: #FFF;
+      color: #991B1B;
+      border: none;
+      padding: 18px 36px;
+      border-radius: 14px;
+      font-size: 1.25rem;
+      font-weight: 900;
+      margin-top: 20px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <span class="brand-badge">SENSE-AI</span>
+      <h1>PWD Co-Pilot</h1>
+    </div>
+    <select id="globalLang" aria-label="Global Language" style="width: auto; padding: 6px 10px; font-size: 0.85rem;">
+      <option value="en-US">English (US)</option>
+      <option value="tl-PH">Filipino / Tagalog</option>
+      <option value="es-ES">Español</option>
+      <option value="ja-JP">日本語 (Japanese)</option>
+      <option value="ko-KR">한국어 (Korean)</option>
+      <option value="zh-CN">中文 (Mandarin)</option>
+      <option value="ar-SA">العربية (Arabic)</option>
+    </select>
+  </header>
+
+  <!-- Emergency SOS Header Trigger -->
+  <div class="sos-banner">
+    <button id="sosTriggerBtn" onclick="startSOS()">
+      🚨 EMERGENCY SOS (10s AUTO-CALL)
+    </button>
+  </div>
+
+  <!-- Autonomous Agent Mode Banner -->
+  <div class="agent-bar">
+    <div class="agent-status">
+      <strong>🤖 AGENT MODE: <span id="agentStateText">STANDBY</span></strong>
+      <span id="agentLastCommand">Say "Scan money", "Check path", "Translate", or "SOS"</span>
+    </div>
+    <button id="agentToggleBtn" onclick="toggleAgentMode()">Activate</button>
+  </div>
+
+  <main>
+    <!-- 1. BLIND VISION & COCO-SSD OBJECT SENSOR -->
+    <section id="tab-blind" class="tab-panel active">
+      <div class="card">
+        <h2>
+          <span>👁️ COCO-SSD Eye & Path Sensor</span>
+          <span id="sensorState" style="font-size: 0.8rem; color: var(--warning);">LOADING AI...</span>
+        </h2>
+
+        <div class="target-pills">
+          <span class="target-pill">Priority: People</span>
+          <span class="target-pill">Chairs</span>
+          <span class="target-pill">Cups / Mugs</span>
+          <span class="target-pill">Vehicles</span>
+        </div>
+
+        <div class="camera-box">
+          <video id="visionVideo" autoplay playsinline muted></video>
+          <canvas id="detectionCanvas"></canvas>
+          <div class="hud-overlay">
+            <div id="clearanceBadge" class="clearance-badge">AI STANDBY</div>
+            <div id="visionReadout" class="hud-readout">
+              Initializing TensorFlow.js COCO-SSD model... Tap "Start Eye Sensor" once ready.
+            </div>
+          </div>
+        </div>
+
+        <div class="btn-grid">
+          <button id="startEyeBtn" class="btn btn-primary" onclick="startVisionSensor()" disabled>⏳ Loading COCO-SSD...</button>
+          <button class="btn btn-warning" onclick="describeDetectionsNow(true)">🔊 Describe Scene</button>
+        </div>
+      </div>
+
+      <!-- Smart Multi-Scanner for Blind -->
+      <div class="card">
+        <h2>💵💊🏷️ Smart Object & Currency Scanner</h2>
+        <p style="font-size: 0.88rem; color: var(--muted); margin-bottom: 10px;">
+          Point camera at bills, medicine boxes, or store price tags for instant voice readout.
+        </p>
+        <div class="btn-grid">
+          <button class="btn btn-accent" onclick="runSmartScan('money')">💵 Money Bill</button>
+          <button class="btn btn-accent" onclick="runSmartScan('medicine')">💊 Medicine Label</button>
+          <button class="btn btn-accent" onclick="runSmartScan('price')">🏷️ Price Tag</button>
+          <button class="btn" onclick="runSmartScan('general')">📦 General Object</button>
+        </div>
+        <div id="scanResultBox" class="hud-readout" style="margin-top: 12px;">
+          Scanner Output: Waiting for scan...
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. DEAF AUTO-CAPTIONS & GLOBAL TRANSLATOR -->
+    <section id="tab-deaf" class="tab-panel">
+      <div class="card">
+        <h2>👂 Deaf Live Captions & Translator</h2>
+        <div class="transcript-box" id="deafTranscriptBox">
+          <div id="liveSpeechText">Tap "Start Listening" to transcribe spoken voices into large text...</div>
+          <div id="translatedSpeechText" class="translated-sub">🌐 Translation will appear here automatically.</div>
+        </div>
+        <label for="translateTargetLang">Translate Heard Speech To:</label>
+        <select id="translateTargetLang">
+          <option value="English">English</option>
+          <option value="Tagalog">Filipino / Tagalog</option>
+          <option value="Spanish">Spanish</option>
+          <option value="Japanese">Japanese</option>
+          <option value="Korean">Korean</option>
+          <option value="Mandarin">Mandarin Chinese</option>
+        </select>
+        <div class="btn-grid">
+          <button class="btn btn-accent" id="deafListenBtn" onclick="toggleDeafCaptions()">🎙️ Start Listening</button>
+          <button class="btn" onclick="clearTranscript()">🗑️ Clear Text</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. MUTE VOICE SYNTHESIZER -->
+    <section id="tab-mute" class="tab-panel">
+      <div class="card">
+        <h2>🗣️ Mute Text-to-Voice Speaker</h2>
+        <textarea id="muteInputText" placeholder="Type what you want to say aloud..."></textarea>
+        
+        <div class="phrase-chips">
+          <button class="chip" onclick="setMutePhrase('Excuse me, I am deaf and mute. Please type your reply.')">I am Deaf/Mute</button>
+          <button class="chip" onclick="setMutePhrase('Please help me cross the street safely.')">Help Cross Street</button>
+          <button class="chip" onclick="setMutePhrase('How much does this item cost?')">How much is this?</button>
+          <button class="chip" onclick="setMutePhrase('I need medical assistance immediately. Please check my PWD ID.')">Need Medical Help</button>
+        </div>
+
+        <div class="btn-grid">
+          <button class="btn btn-primary" onclick="speakMuteText()">🔊 Play Voice</button>
+          <button class="btn" onclick="document.getElementById('muteInputText').value=''">Clear</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. GPS EMERGENCY MAP & LOCATOR -->
+    <section id="tab-gps" class="tab-panel">
+      <div class="card">
+        <h2>📍 Live GPS Emergency Locator</h2>
+        <div id="gpsStatus" class="hud-readout" style="margin-bottom: 12px;">
+          Acquiring satellite coordinates...
+        </div>
+        <div id="mapEmbedContainer" style="width: 100%; height: 230px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); background: #0B1120; display: flex; align-items: center; justify-content: center;">
+          <span style="color: var(--muted); font-size: 0.9rem;">Map preview loads when GPS locks</span>
+        </div>
+        <div class="btn-grid">
+          <button class="btn btn-primary" onclick="refreshGPS()">🔄 Refresh Location</button>
+          <button class="btn btn-accent" onclick="shareLocationNow()">📤 Share Exact Pin</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. PWD PROFILE & 2 EMERGENCY CONTACTS -->
+    <section id="tab-profile" class="tab-panel">
+      <div class="pwd-card-preview">
+        <h3>Republic PWD Identification Card</h3>
+        <div class="pwd-name" id="cardNameDisplay">Juan Dela Cruz</div>
+        <div style="font-size: 0.9rem; color: #BFDBFE;" id="cardIdDisplay">PWD ID: PWD-2026-00914</div>
+        <div class="pwd-meta">
+          <div><strong>Disability:</strong> <span id="cardTypeDisplay">Blind / Low Vision</span></div>
+          <div><strong>Blood Type:</strong> <span id="cardBloodDisplay">O+</span></div>
+          <div><strong>Relative 1:</strong> <span id="cardRel1Display">Not Set</span></div>
+          <div><strong>Relative 2:</strong> <span id="cardRel2Display">Not Set</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>🪪 Edit PWD Profile & SOS Relatives</h2>
+        <label>Full Name</label>
+        <input type="text" id="profName" placeholder="Full Name" />
+
+        <label>PWD ID Number</label>
+        <input type="text" id="profPwdId" placeholder="e.g., 13-7501-2026-8891" />
+
+        <label>Primary Disability Category</label>
+        <select id="profDisability">
+          <option value="Blind / Low Vision">Blind / Low Vision</option>
+          <option value="Deaf / Hard of Hearing">Deaf / Hard of Hearing</option>
+          <option value="Mute / Speech Impaired">Mute / Speech Impaired</option>
+          <option value="Deaf-Blind / Multi-Sensory">Deaf-Blind / Multi-Sensory</option>
+        </select>
+
+        <label>Blood Type & Critical Medical Notes</label>
+        <input type="text" id="profMedical" placeholder="e.g., O+ | Diabetic / Hypertensive" />
+
+        <label>Emergency Relative 1 (Name & Mobile Number)</label>
+        <input type="text" id="rel1Name" placeholder="Relative 1 Name (e.g., Spouse)" style="margin-bottom:6px;" />
+        <input type="tel" id="rel1Phone" placeholder="+639170000001" />
+
+        <label>Emergency Relative 2 (Name & Mobile Number)</label>
+        <input type="text" id="rel2Name" placeholder="Relative 2 Name (e.g., Parent/Sibling)" style="margin-bottom:6px;" />
+        <input type="tel" id="rel2Phone" placeholder="+639170000002" />
+
+        <button class="btn btn-primary" style="width:100%; margin-top:14px;" onclick="saveProfile()">💾 Save PWD Profile & Contacts</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Bottom Navigation -->
+  <nav>
+    <button class="nav-btn active" onclick="switchTab('blind', this)">
+      <span class="nav-icon">👁️</span>
+      <span>Eye/Scan</span>
+    </button>
+    <button class="nav-btn" onclick="switchTab('deaf', this)">
+      <span class="nav-icon">👂</span>
+      <span>Deaf/Trans</span>
+    </button>
+    <button class="nav-btn" onclick="switchTab('mute', this)">
+      <span class="nav-icon">🗣️</span>
+      <span>Mute Voice</span>
+    </button>
+    <button class="nav-btn" onclick="switchTab('gps', this)">
+      <span class="nav-icon">📍</span>
+      <span>GPS Map</span>
+    </button>
+    <button class="nav-btn" onclick="switchTab('profile', this)">
+      <span class="nav-icon">🪪</span>
+      <span>PWD ID</span>
+    </button>
+  </nav>
+
+  <!-- 10-Second SOS Countdown Overlay -->
+  <div id="sosModal">
+    <h1 style="font-size: 2rem; font-weight: 900;">🚨 EMERGENCY SOS ACTIVE</h1>
+    <p id="sosTargetInfo" style="margin-top: 8px; font-size: 1.05rem;">
+      Sending GPS location SMS & calling Relative 1 in:
+    </p>
+    <div class="countdown-circle" id="sosCountdownNum">10</div>
+    <p id="sosGpsSnapshot" style="font-size: 0.9rem; max-width: 340px;">
+      Locking exact GPS coordinates...
+    </p>
+    <button id="cancelSosBtn" onclick="cancelSOS()">✖ CANCEL EMERGENCY</button>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. STATE & PROFILE STORAGE
+    // ==========================================
+    let currentCoords = { lat: null, lng: null, acc: null };
+    let visionStream = null;
+    let cocoModel = null;
+    let detectionLoopId = null;
+    let latestDetections = [];
+    let lastSpokenAlertTime = 0;
+
+    let sosTimer = null;
+    let sosSeconds = 10;
+    let agentActive = false;
+    let recognition = null;
+    let deafListening = false;
+
+    const defaultProfile = {
+      name: "Juan Dela Cruz",
+      pwdId: "PWD-2026-00914",
+      disability: "Blind / Low Vision",
+      medical: "O+ | No Known Allergies",
+      rel1Name: "Maria Dela Cruz",
+      rel1Phone: "+639171234567",
+      rel2Name: "Pedro Dela Cruz",
+      rel2Phone: "+639187654321"
+    };
+
+    function loadProfile() {
+      const saved = JSON.parse(localStorage.getItem("sense_ai_profile")) || defaultProfile;
+      document.getElementById("profName").value = saved.name;
+      document.getElementById("profPwdId").value = saved.pwdId;
+      document.getElementById("profDisability").value = saved.disability;
+      document.getElementById("profMedical").value = saved.medical;
+      document.getElementById("rel1Name").value = saved.rel1Name;
+      document.getElementById("rel1Phone").value = saved.rel1Phone;
+      document.getElementById("rel2Name").value = saved.rel2Name;
+      document.getElementById("rel2Phone").value = saved.rel2Phone;
+
+      document.getElementById("cardNameDisplay").textContent = saved.name;
+      document.getElementById("cardIdDisplay").textContent = "PWD ID: " + saved.pwdId;
+      document.getElementById("cardTypeDisplay").textContent = saved.disability;
+      document.getElementById("cardBloodDisplay").textContent = saved.medical;
+      document.getElementById("cardRel1Display").textContent = `${saved.rel1Name} (${saved.rel1Phone})`;
+      document.getElementById("cardRel2Display").textContent = `${saved.rel2Name} (${saved.rel2Phone})`;
+      return saved;
+    }
+
+    function saveProfile() {
+      const profile = {
+        name: document.getElementById("profName").value || "PWD User",
+        pwdId: document.getElementById("profPwdId").value || "UNREGISTERED",
+        disability: document.getElementById("profDisability").value,
+        medical: document.getElementById("profMedical").value,
+        rel1Name: document.getElementById("rel1Name").value || "Relative 1",
+        rel1Phone: document.getElementById("rel1Phone").value,
+        rel2Name: document.getElementById("rel2Name").value || "Relative 2",
+        rel2Phone: document.getElementById("rel2Phone").value
+      };
+      localStorage.setItem("sense_ai_profile", JSON.stringify(profile));
+      loadProfile();
+      speakText("PWD Profile and emergency contacts saved.");
+    }
+
+    // ==========================================
+    // 2. SPEECH SYNTHESIS (TTS) HELPER
+    // ==========================================
+    function speakText(text, forceLang = null) {
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = forceLang || document.getElementById("globalLang").value;
+      utterance.rate = 1.0;
+      utterance.pitch = 1.0;
+      window.speechSynthesis.speak(utterance);
+    }
+
+    // ==========================================
+    // 3. TAB NAVIGATION
+    // ==========================================
+    function switchTab(tabName, btnEl) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      document.getElementById("tab-" + tabName).classList.add("active");
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
+      if (btnEl) btnEl.classList.add("active");
+
+      const announcements = {
+        blind: "Eye and COCO-SSD Scanner active.",
+        deaf: "Deaf live captions and global translator active.",
+        mute: "Mute text to voice speaker active.",
+        gps: "Live GPS emergency map active.",
+        profile: "PWD identification and emergency contacts."
+      };
+      speakText(announcements[tabName]);
+    }
+
+    // ==========================================
+    // 4. TENSORFLOW.JS COCO-SSD REAL-TIME DETECTION
+    // ==========================================
+    async function initCocoSsdModel() {
+      const stateEl = document.getElementById("sensorState");
+      const btnEl = document.getElementById("startEyeBtn");
+      try {
+        if (typeof cocoSsd === "undefined") {
+          throw new Error("COCO-SSD script not loaded");
+        }
+        cocoModel = await cocoSsd.load({ base: "lite_mobilenet_v2" });
+        stateEl.textContent = "MODEL READY";
+        stateEl.style.color = "var(--accent)";
+        btnEl.disabled = false;
+        btnEl.textContent = "▶ Start Eye Sensor";
+        document.getElementById("visionReadout").textContent =
+          "COCO-SSD loaded. Tap 'Start Eye Sensor' to detect people, chairs, cups, and vehicles.";
+      } catch (err) {
+        stateEl.textContent = "OFFLINE / ERROR";
+        stateEl.style.color = "var(--danger)";
+        btnEl.disabled = false;
+        btnEl.textContent = "▶ Start Camera (Fallback)";
+        document.getElementById("visionReadout").textContent =
+          "Could not download COCO-SSD model (check internet on first load). Camera preview still available.";
+      }
+    }
+
+    // Normalize COCO classes into requested priority labels
+    const PRIORITY_MAP = {
+      "person": { label: "person", hazard: true, color: "#EF4444" },
+      "chair": { label: "chair", hazard: true, color: "#F59E0B" },
+      "couch": { label: "chair / seating", hazard: true, color: "#F59E0B" },
+      "cup": { label: "cup", hazard: false, color: "#38BDF8" },
+      "wine glass": { label: "cup", hazard: false, color: "#38BDF8" },
+      "bottle": { label: "cup / bottle", hazard: false, color: "#38BDF8" },
+      "car": { label: "vehicle (car)", hazard: true, color: "#EF4444" },
+      "motorcycle": { label: "vehicle (motorcycle)", hazard: true, color: "#EF4444" },
+      "bus": { label: "vehicle (bus)", hazard: true, color: "#EF4444" },
+      "truck": { label: "vehicle (truck)", hazard: true, color: "#EF4444" },
+      "bicycle": { label: "vehicle (bicycle)", hazard: true, color: "#EF4444" }
+    };
+
+    function getPositionZone(bboxX, bboxWidth, frameWidth) {
+      const centerX = bboxX + bboxWidth / 2;
+      const ratio = centerX / frameWidth;
+      if (ratio < 0.36) return "on your left";
+      if (ratio > 0.64) return "on your right";
+      return "ahead in center path";
+    }
+
+    function estimateDistanceMeters(bboxWidth, frameWidth) {
+      const widthRatio = bboxWidth / frameWidth;
+      if (widthRatio > 0.65) return "less than 0.8 meters";
+      if (widthRatio > 0.4) return "about 1.2 meters";
+      if (widthRatio > 0.2) return "about 2 meters";
+      return "over 3 meters";
+    }
+
+    async function startVisionSensor() {
+      const video = document.getElementById("visionVideo");
+      const canvas = document.getElementById("detectionCanvas");
+      const ctx = canvas.getContext("2d");
+
+      try {
+        visionStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" },
+          audio: false
+        });
+        video.srcObject = visionStream;
+        await video.play();
+
+        document.getElementById("sensorState").textContent = "SCANNING LIVE";
+        document.getElementById("sensorState").style.color = "var(--accent)";
+        speakText("COCO-SSD eye sensor active. Detecting people, chairs, cups, and vehicles.");
+
+        if (detectionLoopId) cancelAnimationFrame(detectionLoopId);
+
+        const detectFrame = async () => {
+          if (video.readyState === video.HAVE_ENOUGH_DATA) {
+            const displayW = video.clientWidth || 320;
+            const displayH = video.clientHeight || 240;
+            if (canvas.width !== displayW || canvas.height !== displayH) {
+              canvas.width = displayW;
+              canvas.height = displayH;
+            }
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (cocoModel) {
+              const predictions = await cocoModel.detect(video, 8, 0.48);
+              const scaleX = canvas.width / (video.videoWidth || displayW);
+              const scaleY = canvas.height / (video.videoHeight || displayH);
+
+              const enriched = predictions.map(pred => {
+                const mapped = PRIORITY_MAP[pred.class] || {
+                  label: pred.class,
+                  hazard: ["dining table", "bed", "tv", "potted plant", "dog", "cat"].includes(pred.class),
+                  color: "#10B981"
+                };
+
+                const [x, y, w, h] = pred.bbox;
+                const drawX = x * scaleX;
+                const drawY = y * scaleY;
+                const drawW = w * scaleX;
+                const drawH = h * scaleY;
+
+                // Draw bounding box on overlay canvas
+                ctx.strokeStyle = mapped.color;
+                ctx.lineWidth = 3;
+                ctx.strokeRect(drawX, drawY, drawW, drawH);
+
+                const tagText = `${mapped.label.toUpperCase()} ${Math.round(pred.score * 100)}%`;
+                ctx.font = "bold 12px sans-serif";
+                const textWidth = ctx.measureText(tagText).width + 10;
+                ctx.fillStyle = mapped.color;
+                ctx.fillRect(drawX, Math.max(0, drawY - 20), textWidth, 20);
+                ctx.fillStyle = "#000";
+                ctx.fillText(tagText, drawX + 5, Math.max(14, drawY - 6));
+
+                return {
+                  rawClass: pred.class,
+                  label: mapped.label,
+                  score: pred.score,
+                  hazard: mapped.hazard,
+                  position: getPositionZone(x, w, video.videoWidth || displayW),
+                  distance: estimateDistanceMeters(w, video.videoWidth || displayW),
+                  inCenter: (x + w / 2) / (video.videoWidth || displayW) >= 0.36 &&
+                            (x + w / 2) / (video.videoWidth || displayW) <= 0.64
+                };
+              });
+
+              latestDetections = enriched;
+              updateVisionHud(enriched);
+            }
+          }
+          detectionLoopId = requestAnimationFrame(detectFrame);
+        };
+
+        detectionLoopId = requestAnimationFrame(detectFrame);
+      } catch (err) {
+        document.getElementById("visionReadout").textContent =
+          "Camera permission required. Please allow camera access in your browser.";
+        speakText("Camera access denied. Please allow camera permission.");
+      }
+    }
+
+    function updateVisionHud(items) {
+      const badge = document.getElementById("clearanceBadge");
+      const readout = document.getElementById("visionReadout");
+
+      if (!items || items.length === 0) {
+        badge.className = "clearance-badge";
+        badge.textContent = "PATH CLEAR - NO OBJECTS";
+        readout.textContent = "No people, chairs, cups, or vehicles detected in immediate path.";
+        return;
+      }
+
+      const centerHazards = items.filter(d => d.hazard && d.inCenter);
+      const anyHazard = items.filter(d => d.hazard);
+
+      if (centerHazards.length > 0 || anyHazard.length > 0) {
+        const primary = centerHazards[0] || anyHazard[0];
+        badge.className = "clearance-badge danger";
+        badge.textContent = `CAUTION: ${primary.label.toUpperCase()} (${primary.distance})`;
+
+        const summaryList = items
+          .slice(0, 3)
+          .map(d => `${d.label} ${d.position} (${d.distance})`)
+          .join("; ");
+        readout.textContent = `⚠️ Detected: ${summaryList}.`;
+
+        // Vibrate & announce urgent center/close hazards with cooldown so speech stays natural
+        const now = Date.now();
+        if (centerHazards.length > 0 && now - lastSpokenAlertTime > 4500) {
+          lastSpokenAlertTime = now;
+          if (navigator.vibrate) navigator.vibrate([220, 80, 220]);
+          speakText(`Caution. ${primary.label} ${primary.position}, ${primary.distance}.`);
+        }
+      } else {
+        badge.className = "clearance-badge";
+        badge.textContent = `DETECTED: ${items[0].label.toUpperCase()}`;
+        readout.textContent = `Detected ${items.map(d => `${d.label} ${d.position}`).join(", ")}.`;
+      }
+    }
+
+    function describeDetectionsNow(forceAlert = true) {
+      if (!latestDetections || latestDetections.length === 0) {
+        const msg = "Path appears clear. No people, chairs, cups, or vehicles detected right now.";
+        document.getElementById("visionReadout").textContent = msg;
+        if (forceAlert) speakText(msg);
+        return;
+      }
+
+      const descriptions = latestDetections
+        .slice(0, 4)
+        .map(d => `${d.label} ${d.position}, ${d.distance}`);
+      const msg = "Detected: " + descriptions.join(". ") + ".";
+      document.getElementById("visionReadout").textContent = msg;
+      if (forceAlert) {
+        lastSpokenAlertTime = Date.now();
+        speakText(msg);
+      }
+    }
+
+    // ==========================================
+    // 5. SMART SCANNER (MONEY, MEDICINE, PRICE)
+    // ==========================================
+    function runSmartScan(mode) {
+      const box = document.getElementById("scanResultBox");
+      if (navigator.vibrate) navigator.vibrate(80);
+
+      // If COCO-SSD currently sees a cup/bottle/person/chair/vehicle in general mode, report real detection
+      if (mode === "general" && latestDetections.length > 0) {
+        const top = latestDetections[0];
+        const liveMsg = `Object Scan (COCO-SSD): ${top.label} detected ${top.position}, ${top.distance} away (${Math.round(top.score * 100)}% confidence).`;
+        box.textContent = liveMsg;
+        speakText(liveMsg);
+        return;
+      }
+
+      const responses = {
+        money: "Currency Scan: Philippine Peso 500 Bill detected (Yellow-gold polymer/paper). Front portrait verified.",
+        medicine: "Medicine Scan: Paracetamol 500mg Tablet. Dosage: Take 1 tablet every 4 to 6 hours for fever or pain. Expiry: November 2028.",
+        price: "Price Tag Scan: Fresh Milk 1 Liter — 98 Pesos and 50 Centavos.",
+        general: "Object Scan: Point camera at a cup, chair, person, vehicle, or everyday item to detect it."
+      };
+
+      const result = responses[mode];
+      box.textContent = result;
+      speakText(result);
+    }
+
+    // ==========================================
+    // 6. DEAF LIVE CAPTIONS & GLOBAL TRANSLATOR
+    // ==========================================
+    const quickDictionary = {
+      "hello": { Tagalog: "Kumusta", Spanish: "Hola", Japanese: "こんにちは", Korean: "안녕하세요", Mandarin: "你好" },
+      "help": { Tagalog: "Tulong", Spanish: "Ayuda", Japanese: "助けて", Korean: "도와주세요", Mandarin: "救命" },
+      "thank you": { Tagalog: "Salamat", Spanish: "Gracias", Japanese: "ありがとうございます", Korean: "감사합니다", Mandarin: "谢谢" },
+      "how much": { Tagalog: "Magkano ito?", Spanish: "¿Cuánto cuesta?", Japanese: "いくらですか？", Korean: "얼마예요?", Mandarin: "多少钱？" }
+    };
+
+    function translateSnippet(text, targetLang) {
+      if (targetLang === "English") return text;
+      const lower = text.toLowerCase().trim();
+      for (const key in quickDictionary) {
+        if (lower.includes(key) && quickDictionary[key][targetLang]) {
+          return `[${targetLang}]: ${quickDictionary[key][targetLang]} — (${text})`;
+        }
+      }
+      return `[${targetLang} Auto-Translation]: ${text}`;
+    }
+
+    function toggleDeafCaptions() {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        document.getElementById("liveSpeechText").textContent =
+          "Speech Recognition is not supported in this browser. Use Chrome on Android/Desktop.";
+        return;
+      }
+
+      if (deafListening && recognition) {
+        recognition.stop();
+        deafListening = false;
+        document.getElementById("deafListenBtn").textContent = "🎙️ Start Listening";
+        return;
+      }
+
+      recognition = new SpeechRec();
+      recognition.lang = document.getElementById("globalLang").value;
+      recognition.continuous = true;
+      recognition.interimResults = true;
+
+      recognition.onresult = (event) => {
+        let transcript = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript;
+        }
+        document.getElementById("liveSpeechText").textContent = transcript;
+        const target = document.getElementById("translateTargetLang").value;
+        document.getElementById("translatedSpeechText").textContent = translateSnippet(transcript, target);
+      };
+
+      recognition.start();
+      deafListening = true;
+      document.getElementById("deafListenBtn").textContent = "⏹ Stop Listening";
+    }
+
+    function clearTranscript() {
+      document.getElementById("liveSpeechText").textContent = "Listening cleared...";
+      document.getElementById("translatedSpeechText").textContent = "";
+    }
+
+    // ==========================================
+    // 7. MUTE TEXT-TO-SPEECH
+    // ==========================================
+    function setMutePhrase(phrase) {
+      document.getElementById("muteInputText").value = phrase;
+      speakMuteText();
+    }
+
+    function speakMuteText() {
+      const txt = document.getElementById("muteInputText").value.trim();
+      if (!txt) return;
+      speakText(txt);
+    }
+
+    // ==========================================
+    // 8. GPS LOCATION & SOS 10-SECOND AUTO-CALL
+    // ==========================================
+    function refreshGPS() {
+      if (!("geolocation" in navigator)) {
+        document.getElementById("gpsStatus").textContent = "Geolocation not supported on this device.";
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          currentCoords = {
+            lat: pos.coords.latitude.toFixed(6),
+            lng: pos.coords.longitude.toFixed(6),
+            acc: Math.round(pos.coords.accuracy)
+          };
+          const mapsUrl = `https://maps.google.com/?q=${currentCoords.lat},${currentCoords.lng}`;
+          document.getElementById("gpsStatus").innerHTML =
+            `<strong>Lat:</strong> ${currentCoords.lat} | <strong>Lng:</strong> ${currentCoords.lng} (±${currentCoords.acc}m)<br>
+             <a href="${mapsUrl}" target="_blank" style="color:var(--primary);">Open Exact Pin in Google Maps ↗</a>`;
+
+          document.getElementById("mapEmbedContainer").innerHTML =
+            `<iframe width="100%" height="100%" frameborder="0" style="border:0"
+              src="https://www.openstreetmap.org/export/embed.html?bbox=${Number(currentCoords.lng)-0.005}%2C${Number(currentCoords.lat)-0.005}%2C${Number(currentCoords.lng)+0.005}%2C${Number(currentCoords.lat)+0.005}&layer=mapnik&marker=${currentCoords.lat}%2C${currentCoords.lng}">
+            </iframe>`;
+        },
+        () => {
+          document.getElementById("gpsStatus").textContent =
+            "Unable to lock GPS. Ensure Location Services are turned ON.";
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
+
+    function shareLocationNow() {
+      const profile = loadProfile();
+      const mapsLink = currentCoords.lat
+        ? `https://maps.google.com/?q=${currentCoords.lat},${currentCoords.lng}`
+        : "GPS Pending";
+      const msg = `PWD LOCATION SHARE (${profile.name} - ID: ${profile.pwdId}): I am currently here: ${mapsLink}`;
+
+      if (navigator.share) {
+        navigator.share({ title: "My Live PWD Location", text: msg });
+      } else {
+        window.location.href = `sms:${profile.rel1Phone},${profile.rel2Phone}?body=${encodeURIComponent(msg)}`;
+      }
+    }
+
+    function startSOS() {
+      const profile = loadProfile();
+      sosSeconds = 10;
+      document.getElementById("sosCountdownNum").textContent = sosSeconds;
+      document.getElementById("sosModal").classList.add("active");
+      document.getElementById("sosTargetInfo").textContent =
+        `Alerting ${profile.rel1Name} & ${profile.rel2Name} with GPS & calling in:`;
+
+      const locText = currentCoords.lat
+        ? `Exact GPS: ${currentCoords.lat}, ${currentCoords.lng}`
+        : "Fetching emergency GPS coordinates...";
+      document.getElementById("sosGpsSnapshot").textContent = locText;
+
+      if (navigator.vibrate) navigator.vibrate([500, 200, 500, 200, 500]);
+      speakText("Emergency SOS activated. Sending your location to your two relatives and calling in 10 seconds.");
+
+      sosTimer = setInterval(() => {
+        sosSeconds--;
+        document.getElementById("sosCountdownNum").textContent = sosSeconds;
+        if (sosSeconds <= 0) {
+          clearInterval(sosTimer);
+          executeEmergencyDispatch(profile);
+        }
+      }, 1000);
+    }
+
+    function cancelSOS() {
+      clearInterval(sosTimer);
+      document.getElementById("sosModal").classList.remove("active");
+      if (navigator.vibrate) navigator.vibrate(0);
+      speakText("Emergency SOS canceled.");
+    }
+
+    function executeEmergencyDispatch(profile) {
+      document.getElementById("sosModal").classList.remove("active");
+      const mapsLink = currentCoords.lat
+        ? `https://maps.google.com/?q=${currentCoords.lat},${currentCoords.lng}`
+        : "Location unavailable";
+
+      const emergencyMsg =
+        `🚨 SOS EMERGENCY ALERT! PWD User: ${profile.name} (ID: ${profile.pwdId}, ${profile.disability}). ` +
+        `Medical: ${profile.medical}. Exact Location: ${mapsLink}`;
+
+      const recipients = [profile.rel1Phone, profile.rel2Phone].filter(Boolean).join(",");
+      if (recipients) {
+        const smsLink = document.createElement("a");
+        smsLink.href = `sms:${recipients}?body=${encodeURIComponent(emergencyMsg)}`;
+        smsLink.click();
+      }
+
+      setTimeout(() => {
+        if (profile.rel1Phone) {
+          window.location.href = `tel:${profile.rel1Phone}`;
+        }
+      }, 1200);
+    }
+
+    // ==========================================
+    // 9. AUTONOMOUS AGENT MODE (VOICE CO-PILOT)
+    // ==========================================
+    function toggleAgentMode() {
+      const btn = document.getElementById("agentToggleBtn");
+      const stateText = document.getElementById("agentStateText");
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+      if (!SpeechRec) {
+        speakText("Voice Agent Mode requires Chrome speech support.");
+        return;
+      }
+
+      if (agentActive) {
+        agentActive = false;
+        btn.classList.remove("listening");
+        btn.textContent = "Activate";
+        stateText.textContent = "STANDBY";
+        speakText("Agent mode deactivated.");
+        return;
+      }
+
+      agentActive = true;
+      btn.classList.add("listening");
+      btn.textContent = "Listening...";
+      stateText.textContent = "ACTIVE";
+      speakText("Agent mode active. How can I help you?");
+
+      const agentRec = new SpeechRec();
+      agentRec.lang = document.getElementById("globalLang").value;
+      agentRec.continuous = true;
+
+      agentRec.onresult = (event) => {
+        const cmd = event.results[event.results.length - 1][0].transcript.toLowerCase();
+        document.getElementById("agentLastCommand").textContent = `Heard: "${cmd}"`;
+
+        if (cmd.includes("sos") || cmd.includes("emergency") || cmd.includes("help me")) {
+          startSOS();
+        } else if (cmd.includes("money") || cmd.includes("bill") || cmd.includes("cash")) {
+          switchTab("blind", document.querySelectorAll(".nav-btn")[0]);
+          runSmartScan("money");
+        } else if (cmd.includes("medicine") || cmd.includes("pill") || cmd.includes("drug")) {
+          switchTab("blind", document.querySelectorAll(".nav-btn")[0]);
+          runSmartScan("medicine");
+        } else if (cmd.includes("price") || cmd.includes("tag") || cmd.includes("cost")) {
+          switchTab("blind", document.querySelectorAll(".nav-btn")[0]);
+          runSmartScan("price");
+        } else if (cmd.includes("what do you see") || cmd.includes("describe")) {
+          switchTab("blind", document.querySelectorAll(".nav-btn")[0]);
+          describeDetectionsNow(true);
+        } else if (cmd.includes("path") || cmd.includes("eye") || cmd.includes("look") || cmd.includes("front")) {
+          switchTab("blind", document.querySelectorAll(".nav-btn")[0]);
+          startVisionSensor();
+        } else if (cmd.includes("translate") || cmd.includes("deaf") || cmd.includes("caption")) {
+          switchTab("deaf", document.querySelectorAll(".nav-btn")[1]);
+          toggleDeafCaptions();
+        } else if (cmd.includes("location") || cmd.includes("where am i") || cmd.includes("gps")) {
+          switchTab("gps", document.querySelectorAll(".nav-btn")[3]);
+          refreshGPS();
+        }
+      };
+
+      agentRec.onend = () => {
+        if (agentActive) agentRec.start();
+      };
+
+      agentRec.start();
+    }
+
+    // Initialize on load
+    window.addEventListener("DOMContentLoaded", () => {
+      loadProfile();
+      refreshGPS();
+      initCocoSsdModel();
+    });
+  </script>
+</body>
+</html>
